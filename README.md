@@ -2,7 +2,7 @@
 
 The companion repository you build in **[The Backend-Ready Fresher](https://skillrazr.com/backend-ready-fresher)**, SkillRazr's free weekly backend engineering series.
 
-It starts as a typed Express + Zod service in memory and grows every Sunday into a PostgreSQL-backed, authenticated, rate-limited, cached, tested and containerized REST API you can deploy and defend in fresher interviews.
+It starts as a typed Express + Zod service in memory and grows every Wednesday at 7 AM IST into a PostgreSQL-backed, authenticated, rate-limited, cached, tested and containerized REST API you can deploy and defend in fresher interviews.
 
 **Each episode has one clean commit and branch of the same name.** Build it yourself as you read each episode, and use these branches to check your work or catch up if you get stuck.
 
