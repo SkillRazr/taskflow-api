@@ -17,6 +17,8 @@ const ListTasksSchema = z.object({
   params: z.object({}),
   query: z.object({
     status: z.enum(["todo", "in_progress", "done"]).optional(),
+    q: z.string().trim().min(1).max(80).optional(),
+    cursor: z.string().min(1).optional(),
     limit: z.coerce.number().int().min(1).max(100).default(20),
   }),
 });
@@ -46,8 +48,8 @@ export function createTasksRouter(store: TaskStore) {
 
   router.get("/", validate(ListTasksSchema), async (_req, res) => {
     const { query } = res.locals.input;
-    const tasks = await store.list(query);
-    res.json({ tasks });
+    const result = await store.list(query);
+    res.json(result);
   });
 
   router.post("/", validate(CreateTaskSchema), async (_req, res) => {

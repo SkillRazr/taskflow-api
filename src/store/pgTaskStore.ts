@@ -1,8 +1,11 @@
 import { randomUUID } from "node:crypto";
 import type { QueryResult, QueryResultRow } from "pg";
 import { ConflictError, NotFoundError } from "../errors/AppError.js";
+import { decodeCursor, encodeCursor } from "../pagination/cursor.js";
 import type {
+  ListTasksFilter,
   Task,
+  TaskPage,
   TaskPriority,
   TaskStatus,
   TaskStore,
@@ -47,16 +50,40 @@ function rethrowConstraint(err: unknown): never {
 export class PgTaskStore implements TaskStore {
   constructor(private readonly db: Queryable) {}
 
-  async list(filters: { status?: TaskStatus; limit: number }): Promise<Task[]> {
+  async list(filters: ListTasksFilter): Promise<TaskPage> {
+    const cursor = filters.cursor ? decodeCursor(filters.cursor) : null;
     const { rows } = await this.db.query<TaskRow>(
       `SELECT id, title, status, priority, created_at, updated_at
        FROM tasks
        WHERE ($1::text IS NULL OR status = $1)
+         AND ($2::text IS NULL OR title ILIKE '%' || $2 || '%')
+         AND (
+           $3::timestamptz IS NULL
+           OR (created_at, id) < ($3::timestamptz, $4::uuid)
+         )
        ORDER BY created_at DESC, id DESC
-       LIMIT $2`,
-      [filters.status ?? null, filters.limit]
+       LIMIT $5`,
+      [
+        filters.status ?? null,
+        filters.q ?? null,
+        cursor?.createdAt ?? null,
+        cursor?.id ?? null,
+        filters.limit + 1,
+      ]
     );
-    return rows.map(mapRow);
+    const hasMore = rows.length > filters.limit;
+    const tasks = (hasMore ? rows.slice(0, filters.limit) : rows).map(mapRow);
+    const last = tasks[tasks.length - 1];
+    return {
+      tasks,
+      page: {
+        hasMore,
+        nextCursor:
+          hasMore && last
+            ? encodeCursor({ createdAt: last.createdAt, id: last.id })
+            : null,
+      },
+    };
   }
 
   async getById(id: string): Promise<Task> {
