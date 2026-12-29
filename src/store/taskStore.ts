@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { NotFoundError } from "../errors/AppError.js";
+import { ConflictError, NotFoundError } from "../errors/AppError.js";
 import {
   decodeCursor,
   encodeCursor,
@@ -14,6 +14,7 @@ export interface Task {
   title: string;
   status: TaskStatus;
   priority: TaskPriority;
+  version: number;
   createdAt: string;
   updatedAt: string;
 }
@@ -33,14 +34,18 @@ export interface ListTasksFilter {
   limit: number;
 }
 
+export interface TaskPatch {
+  title?: string;
+  status?: TaskStatus;
+  priority?: TaskPriority;
+  expectedVersion?: number;
+}
+
 export interface TaskStore {
   list(filters: ListTasksFilter): Promise<TaskPage>;
   getById(id: string): Promise<Task>;
   create(input: { title: string; priority: TaskPriority }): Promise<Task>;
-  update(
-    id: string,
-    patch: { title?: string; status?: TaskStatus; priority?: TaskPriority }
-  ): Promise<Task>;
+  update(id: string, patch: TaskPatch): Promise<Task>;
   remove(id: string): Promise<void>;
 }
 
@@ -103,6 +108,7 @@ export class InMemoryTaskStore implements TaskStore {
       title: input.title,
       status: "todo",
       priority: input.priority,
+      version: 1,
       createdAt: now,
       updatedAt: now,
     };
@@ -110,15 +116,20 @@ export class InMemoryTaskStore implements TaskStore {
     return task;
   }
 
-  async update(
-    id: string,
-    patch: { title?: string; status?: TaskStatus; priority?: TaskPriority }
-  ): Promise<Task> {
+  async update(id: string, patch: TaskPatch): Promise<Task> {
     const existing = this.items.get(id);
     if (!existing) throw new NotFoundError("Task", id);
+    if (
+      patch.expectedVersion !== undefined &&
+      existing.version !== patch.expectedVersion
+    ) {
+      throw new ConflictError("Task was modified by another request");
+    }
+    const { expectedVersion: _ev, ...fields } = patch;
     const updated: Task = {
       ...existing,
-      ...patch,
+      ...fields,
+      version: existing.version + 1,
       updatedAt: new Date(Date.now() + this.tick++).toISOString(),
     };
     this.items.set(id, updated);

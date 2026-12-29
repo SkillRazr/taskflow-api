@@ -31,10 +31,15 @@ const UpdateTaskSchema = z.object({
       title: z.string().trim().min(1).max(160).optional(),
       status: z.enum(["todo", "in_progress", "done"]).optional(),
       priority: z.enum(["low", "medium", "high"]).optional(),
+      expectedVersion: z.number().int().min(1).optional(),
     })
-    .refine((b) => Object.keys(b).length > 0, {
-      message: "Provide at least one field to update",
-    }),
+    .refine(
+      (b) =>
+        b.title !== undefined ||
+        b.status !== undefined ||
+        b.priority !== undefined,
+      { message: "Provide at least one field to update" }
+    ),
 });
 
 const IdParamSchema = z.object({

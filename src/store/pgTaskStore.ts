@@ -6,6 +6,7 @@ import type {
   ListTasksFilter,
   Task,
   TaskPage,
+  TaskPatch,
   TaskPriority,
   TaskStatus,
   TaskStore,
@@ -23,6 +24,7 @@ interface TaskRow {
   title: string;
   status: TaskStatus;
   priority: TaskPriority;
+  version: number;
   created_at: Date;
   updated_at: Date;
 }
@@ -32,6 +34,7 @@ const mapRow = (row: TaskRow): Task => ({
   title: row.title,
   status: row.status,
   priority: row.priority,
+  version: row.version ?? 1,
   createdAt: row.created_at.toISOString(),
   updatedAt: row.updated_at.toISOString(),
 });
@@ -53,7 +56,7 @@ export class PgTaskStore implements TaskStore {
   async list(filters: ListTasksFilter): Promise<TaskPage> {
     const cursor = filters.cursor ? decodeCursor(filters.cursor) : null;
     const { rows } = await this.db.query<TaskRow>(
-      `SELECT id, title, status, priority, created_at, updated_at
+      `SELECT id, title, status, priority, version, created_at, updated_at
        FROM tasks
        WHERE ($1::text IS NULL OR status = $1)
          AND ($2::text IS NULL OR title ILIKE '%' || $2 || '%')
@@ -88,7 +91,7 @@ export class PgTaskStore implements TaskStore {
 
   async getById(id: string): Promise<Task> {
     const { rows } = await this.db.query<TaskRow>(
-      `SELECT id, title, status, priority, created_at, updated_at
+      `SELECT id, title, status, priority, version, created_at, updated_at
        FROM tasks
        WHERE id = $1`,
       [id]
@@ -106,7 +109,7 @@ export class PgTaskStore implements TaskStore {
       const { rows } = await this.db.query<TaskRow>(
         `INSERT INTO tasks (id, title, priority)
          VALUES ($1, $2, $3)
-         RETURNING id, title, status, priority, created_at, updated_at`,
+         RETURNING id, title, status, priority, version, created_at, updated_at`,
         [id, input.title, input.priority]
       );
       return mapRow(rows[0]);
@@ -115,21 +118,32 @@ export class PgTaskStore implements TaskStore {
     }
   }
 
-  async update(
-    id: string,
-    patch: { title?: string; status?: TaskStatus; priority?: TaskPriority }
-  ): Promise<Task> {
+  async update(id: string, patch: TaskPatch): Promise<Task> {
     const { rows } = await this.db.query<TaskRow>(
       `UPDATE tasks
        SET title = COALESCE($2, title),
            status = COALESCE($3, status),
            priority = COALESCE($4, priority),
+           version = version + 1,
            updated_at = NOW()
        WHERE id = $1
-       RETURNING id, title, status, priority, created_at, updated_at`,
-      [id, patch.title ?? null, patch.status ?? null, patch.priority ?? null]
+         AND ($5::int IS NULL OR version = $5)
+       RETURNING id, title, status, priority, version, created_at, updated_at`,
+      [
+        id,
+        patch.title ?? null,
+        patch.status ?? null,
+        patch.priority ?? null,
+        patch.expectedVersion ?? null,
+      ]
     );
-    if (rows.length === 0) throw new NotFoundError("Task", id);
+    if (rows.length === 0) {
+      if (patch.expectedVersion !== undefined) {
+        await this.getById(id);
+        throw new ConflictError("Task was modified by another request");
+      }
+      throw new NotFoundError("Task", id);
+    }
     return mapRow(rows[0]);
   }
 
