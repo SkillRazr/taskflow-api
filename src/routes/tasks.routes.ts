@@ -1,8 +1,10 @@
 import { Router } from "express";
 import { z } from "zod";
 import type { JwtClaims } from "../auth/token.js";
+import { ttlWithJitter, type CacheStore } from "../cache/cacheStore.js";
+import { createIdempotencyMiddleware } from "../middleware/idempotency.js";
 import { validate } from "../middleware/validate.js";
-import type { TaskStore } from "../store/taskStore.js";
+import type { TaskPage, TaskStore } from "../store/taskStore.js";
 
 const CreateTaskSchema = z.object({
   body: z.object({
@@ -49,20 +51,37 @@ const IdParamSchema = z.object({
   body: z.undefined().optional(),
 });
 
-export function createTasksRouter(store: TaskStore) {
+export function createTasksRouter(store: TaskStore, cache?: CacheStore) {
   const router = Router();
+  const idempotent = createIdempotencyMiddleware();
 
   router.get("/", validate(ListTasksSchema), async (_req, res) => {
     const user = res.locals.user as JwtClaims;
     const { query } = res.locals.input;
+    const cacheKey = `tasks:${user.sub}:${query.status ?? ""}:${query.q ?? ""}:${query.cursor ?? ""}:${query.limit}`;
+
+    if (cache) {
+      const cached = await cache.get<TaskPage>(cacheKey);
+      if (cached) {
+        res.setHeader("X-Cache", "HIT");
+        res.json(cached);
+        return;
+      }
+    }
+
     const result = await store.list({ ...query, ownerId: user.sub });
+    if (cache) {
+      await cache.set(cacheKey, result, ttlWithJitter(30, 10));
+      res.setHeader("X-Cache", "MISS");
+    }
     res.json(result);
   });
 
-  router.post("/", validate(CreateTaskSchema), async (_req, res) => {
+  router.post("/", idempotent, validate(CreateTaskSchema), async (_req, res) => {
     const user = res.locals.user as JwtClaims;
     const { body } = res.locals.input;
     const task = await store.create({ ...body, ownerId: user.sub });
+    await cache?.delByPrefix(`tasks:${user.sub}:`);
     res.status(201).json({ task });
   });
 
@@ -77,6 +96,7 @@ export function createTasksRouter(store: TaskStore) {
     const user = res.locals.user as JwtClaims;
     const { params, body } = res.locals.input;
     const task = await store.update(params.id, user.sub, body);
+    await cache?.delByPrefix(`tasks:${user.sub}:`);
     res.json({ task });
   });
 
@@ -84,6 +104,7 @@ export function createTasksRouter(store: TaskStore) {
     const user = res.locals.user as JwtClaims;
     const { params } = res.locals.input;
     await store.remove(params.id, user.sub);
+    await cache?.delByPrefix(`tasks:${user.sub}:`);
     res.status(204).end();
   });
 

@@ -1,4 +1,5 @@
 import express from "express";
+import { MemoryCacheStore, type CacheStore } from "./cache/cacheStore.js";
 import { requireAuth, requireRole } from "./middleware/auth.js";
 import { errorHandler } from "./middleware/errorHandler.js";
 import {
@@ -15,6 +16,7 @@ import { InMemoryUserStore, type UserStore } from "./store/userStore.js";
 export interface AppOptions {
   store?: TaskStore;
   userStore?: UserStore;
+  cache?: CacheStore;
   checkReady?: () => Promise<void>;
   webhookSecret?: string;
   jwtSecret?: string;
@@ -30,6 +32,7 @@ export function createApp(options: AppOptions = {}) {
   const jwtSecret = options.jwtSecret ?? "dev-jwt-secret-change-me";
   const userStore = options.userStore ?? new InMemoryUserStore();
   const store = options.store ?? new InMemoryTaskStore();
+  const cache = options.cache ?? new MemoryCacheStore();
 
   app.get("/health", (_req, res) => {
     res.json({ status: "ok" });
@@ -54,7 +57,11 @@ export function createApp(options: AppOptions = {}) {
   );
   app.use("/api/auth", authLimiter, createAuthRouter(userStore, jwtSecret));
 
-  app.use("/api/tasks", requireAuth(jwtSecret), createTasksRouter(store));
+  app.use(
+    "/api/tasks",
+    requireAuth(jwtSecret),
+    createTasksRouter(store, cache)
+  );
   app.get(
     "/api/admin/ping",
     requireAuth(jwtSecret),
