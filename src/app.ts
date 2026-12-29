@@ -1,6 +1,11 @@
 import express from "express";
 import { requireAuth, requireRole } from "./middleware/auth.js";
 import { errorHandler } from "./middleware/errorHandler.js";
+import {
+  createRateLimiter,
+  type RateLimitOptions,
+} from "./middleware/rateLimit.js";
+import { securityHeaders } from "./middleware/securityHeaders.js";
 import { createAuthRouter } from "./routes/auth.routes.js";
 import { createTasksRouter } from "./routes/tasks.routes.js";
 import { createWebhooksRouter } from "./routes/webhooks.routes.js";
@@ -13,10 +18,15 @@ export interface AppOptions {
   checkReady?: () => Promise<void>;
   webhookSecret?: string;
   jwtSecret?: string;
+  corsOrigins?: string[];
+  authRateLimit?: RateLimitOptions;
 }
 
 export function createApp(options: AppOptions = {}) {
   const app = express();
+  app.set("trust proxy", 1);
+  app.use(securityHeaders(options.corsOrigins ?? []));
+
   const jwtSecret = options.jwtSecret ?? "dev-jwt-secret-change-me";
   const userStore = options.userStore ?? new InMemoryUserStore();
   const store = options.store ?? new InMemoryTaskStore();
@@ -39,7 +49,11 @@ export function createApp(options: AppOptions = {}) {
 
   app.use(express.json({ limit: "100kb" }));
 
-  app.use("/api/auth", createAuthRouter(userStore, jwtSecret));
+  const authLimiter = createRateLimiter(
+    options.authRateLimit ?? { windowMs: 60_000, maxRequests: 60 }
+  );
+  app.use("/api/auth", authLimiter, createAuthRouter(userStore, jwtSecret));
+
   app.use("/api/tasks", requireAuth(jwtSecret), createTasksRouter(store));
   app.get(
     "/api/admin/ping",
