@@ -9,7 +9,7 @@
     "typecheck": "tsc --noEmit",
     "start": "node dist/server.js",
     "db": "docker compose up -d",
-    "migrate": "docker compose exec -T postgres psql -U taskflow -d taskflow < sql/001_init.sql",
+    "migrate": "tsx src/db/migrateCli.ts",
     "test": "node --import tsx --test test/*.test.ts"
   },
   "dependencies": {
