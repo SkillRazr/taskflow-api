@@ -2,7 +2,7 @@ import type { AddressInfo } from "node:net";
 import { createApp, type AppOptions } from "../src/app.js";
 
 export async function startServer(options: AppOptions = {}) {
-  const app = createApp(options);
+  const app = createApp({ quietLogs: true, ...options });
   const server = app.listen(0);
   await new Promise<void>((resolve) => server.once("listening", resolve));
   const { port } = server.address() as AddressInfo;

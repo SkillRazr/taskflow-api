@@ -6,6 +6,7 @@ import {
   createRateLimiter,
   type RateLimitOptions,
 } from "./middleware/rateLimit.js";
+import { requestLogger } from "./middleware/requestLogger.js";
 import { securityHeaders } from "./middleware/securityHeaders.js";
 import { createAuthRouter } from "./routes/auth.routes.js";
 import { createTasksRouter } from "./routes/tasks.routes.js";
@@ -22,11 +23,13 @@ export interface AppOptions {
   jwtSecret?: string;
   corsOrigins?: string[];
   authRateLimit?: RateLimitOptions;
+  quietLogs?: boolean;
 }
 
 export function createApp(options: AppOptions = {}) {
   const app = express();
   app.set("trust proxy", 1);
+  app.use(requestLogger({ quiet: options.quietLogs ?? process.env.NODE_ENV === "test" }));
   app.use(securityHeaders(options.corsOrigins ?? []));
 
   const jwtSecret = options.jwtSecret ?? "dev-jwt-secret-change-me";
