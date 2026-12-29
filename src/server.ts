@@ -6,9 +6,15 @@ import { PgTaskStore } from "./store/pgTaskStore.js";
 const env = loadEnv();
 const pool = createPool(env.DATABASE_URL);
 const store = new PgTaskStore(pool);
+const corsOrigins = env.CORS_ORIGINS.split(",")
+  .map((o) => o.trim())
+  .filter(Boolean);
 
 const app = createApp({
   store,
+  jwtSecret: env.JWT_SECRET,
+  webhookSecret: env.WEBHOOK_SECRET,
+  corsOrigins,
   checkReady: async () => {
     await pool.query("SELECT 1");
   },

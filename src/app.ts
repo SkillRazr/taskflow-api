@@ -42,10 +42,14 @@ export function createApp(options: AppOptions = {}) {
   });
 
   app.get("/ready", async (_req, res) => {
-    if (options.checkReady) {
-      await options.checkReady();
+    try {
+      if (options.checkReady) {
+        await options.checkReady();
+      }
+      res.json({ status: "ready" });
+    } catch {
+      res.status(503).json({ status: "not_ready" });
     }
-    res.json({ status: "ready" });
   });
 
   app.use(
