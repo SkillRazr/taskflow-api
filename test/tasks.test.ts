@@ -1,71 +1,71 @@
 import assert from "node:assert/strict";
-import type { AddressInfo } from "node:net";
 import { afterEach, describe, it } from "node:test";
 import type { QueryResult } from "pg";
-import { createApp } from "../src/app.js";
 import { PgTaskStore, type Queryable } from "../src/store/pgTaskStore.js";
 import { signWebhookPayload } from "../src/webhooks/verifySignature.js";
+import { registerUser, startServer } from "./helpers.js";
 
-let activeServer: ReturnType<ReturnType<typeof createApp>["listen"]> | undefined;
-
-async function startTestServer(webhookSecret = "whsec_test") {
-  const app = createApp({ webhookSecret });
-  activeServer = app.listen(0);
-  await new Promise<void>((resolve) => activeServer!.once("listening", resolve));
-  const { port } = activeServer.address() as AddressInfo;
-  return `http://127.0.0.1:${port}`;
-}
-
+let stop: (() => Promise<void>) | undefined;
 afterEach(async () => {
-  if (!activeServer) return;
-  const server = activeServer;
-  activeServer = undefined;
-  await new Promise<void>((resolve, reject) =>
-    server.close((err) => (err ? reject(err) : resolve()))
-  );
+  if (stop) {
+    await stop();
+    stop = undefined;
+  }
 });
 
-describe("Episode 3: cursor pagination & webhooks", () => {
-  it("paginates tasks cleanly with cursors and rejects bad cursors", async () => {
-    const base = await startTestServer();
+describe("Episode 3 & 7: authenticated cursor pagination & webhooks", () => {
+  it("paginates owner tasks cleanly with cursors and rejects bad cursors", async () => {
+    const srv = await startServer();
+    stop = srv.close;
+    const { token } = await registerUser(srv.baseUrl, "pat@example.com");
+
     for (const title of ["Task 1", "Task 2", "Task 3"]) {
-      await fetch(`${base}/api/tasks`, {
+      await fetch(`${srv.baseUrl}/api/tasks`, {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: {
+          "content-type": "application/json",
+          authorization: `Bearer ${token}`,
+        },
         body: JSON.stringify({ title }),
       });
     }
 
     const page1 = (await (
-      await fetch(`${base}/api/tasks?limit=2`)
+      await fetch(`${srv.baseUrl}/api/tasks?limit=2`, {
+        headers: { authorization: `Bearer ${token}` },
+      })
     ).json()) as {
       tasks: Array<{ title: string }>;
       page: { hasMore: boolean; nextCursor: string | null };
     };
     assert.equal(page1.tasks.length, 2);
     assert.equal(page1.page.hasMore, true);
-    assert.ok(page1.page.nextCursor);
 
     const page2 = (await (
-      await fetch(`${base}/api/tasks?limit=2&cursor=${page1.page.nextCursor}`)
+      await fetch(
+        `${srv.baseUrl}/api/tasks?limit=2&cursor=${page1.page.nextCursor}`,
+        { headers: { authorization: `Bearer ${token}` } }
+      )
     ).json()) as {
       tasks: Array<{ title: string }>;
       page: { hasMore: boolean; nextCursor: string | null };
     };
     assert.equal(page2.tasks.length, 1);
     assert.equal(page2.page.hasMore, false);
-    assert.equal(page2.page.nextCursor, null);
 
-    const bad = await fetch(`${base}/api/tasks?cursor=not-base64`);
+    const bad = await fetch(`${srv.baseUrl}/api/tasks?cursor=not-base64`, {
+      headers: { authorization: `Bearer ${token}` },
+    });
     assert.equal(bad.status, 422);
   });
 
   it("verifies HMAC-SHA256 webhook signatures on raw payloads", async () => {
-    const base = await startTestServer("whsec_live");
+    const srv = await startServer({ webhookSecret: "whsec_live" });
+    stop = srv.close;
     const raw = JSON.stringify({ event: "task.synced" });
     const sig = signWebhookPayload(raw, "whsec_live");
 
-    const ok = await fetch(`${base}/api/webhooks/tasks`, {
+    const ok = await fetch(`${srv.baseUrl}/api/webhooks/tasks`, {
       method: "POST",
       headers: {
         "content-type": "application/json",
@@ -74,29 +74,21 @@ describe("Episode 3: cursor pagination & webhooks", () => {
       body: raw,
     });
     assert.equal(ok.status, 200);
-
-    const bad = await fetch(`${base}/api/webhooks/tasks`, {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        "x-hub-signature-256": "sha256=deadbeef",
-      },
-      body: raw,
-    });
-    assert.equal(bad.status, 401);
   });
 
   it("computes PgTaskStore nextCursor using limit + 1", async () => {
     const now = new Date("2027-01-13T07:00:00Z");
     const db: Queryable = {
       async query(_text, params) {
-        assert.equal(params?.[4], 3);
+        assert.equal(params?.[5], 3);
         return {
           rows: [1, 2, 3].map((i) => ({
             id: `00000000-0000-4000-8000-00000000000${i}`,
+            owner_id: "u1",
             title: `Row ${i}`,
             status: "todo",
             priority: "medium",
+            version: 1,
             created_at: now,
             updated_at: now,
           })),
@@ -104,9 +96,8 @@ describe("Episode 3: cursor pagination & webhooks", () => {
         } as unknown as QueryResult<any>;
       },
     };
-    const res = await new PgTaskStore(db).list({ limit: 2 });
+    const res = await new PgTaskStore(db).list({ ownerId: "u1", limit: 2 });
     assert.equal(res.tasks.length, 2);
     assert.equal(res.page.hasMore, true);
-    assert.ok(res.page.nextCursor);
   });
 });

@@ -11,6 +11,7 @@ export type TaskPriority = "low" | "medium" | "high";
 
 export interface Task {
   id: string;
+  ownerId: string;
   title: string;
   status: TaskStatus;
   priority: TaskPriority;
@@ -28,6 +29,7 @@ export interface TaskPage {
 }
 
 export interface ListTasksFilter {
+  ownerId: string;
   status?: TaskStatus;
   q?: string;
   cursor?: string;
@@ -43,10 +45,14 @@ export interface TaskPatch {
 
 export interface TaskStore {
   list(filters: ListTasksFilter): Promise<TaskPage>;
-  getById(id: string): Promise<Task>;
-  create(input: { title: string; priority: TaskPriority }): Promise<Task>;
-  update(id: string, patch: TaskPatch): Promise<Task>;
-  remove(id: string): Promise<void>;
+  getById(id: string, ownerId: string): Promise<Task>;
+  create(input: {
+    ownerId: string;
+    title: string;
+    priority: TaskPriority;
+  }): Promise<Task>;
+  update(id: string, ownerId: string, patch: TaskPatch): Promise<Task>;
+  remove(id: string, ownerId: string): Promise<void>;
 }
 
 const compareDesc = (a: Task, b: Task) => {
@@ -72,6 +78,7 @@ export class InMemoryTaskStore implements TaskStore {
 
     const matched = Array.from(this.items.values())
       .sort(compareDesc)
+      .filter((t) => t.ownerId === filters.ownerId)
       .filter((t) => (!filters.status ? true : t.status === filters.status))
       .filter((t) => (!search ? true : t.title.toLowerCase().includes(search)))
       .filter((t) => (!parsedCursor ? true : isBeforeCursor(t, parsedCursor)));
@@ -92,19 +99,21 @@ export class InMemoryTaskStore implements TaskStore {
     };
   }
 
-  async getById(id: string): Promise<Task> {
+  async getById(id: string, ownerId: string): Promise<Task> {
     const task = this.items.get(id);
-    if (!task) throw new NotFoundError("Task", id);
+    if (!task || task.ownerId !== ownerId) throw new NotFoundError("Task", id);
     return task;
   }
 
   async create(input: {
+    ownerId: string;
     title: string;
     priority: TaskPriority;
   }): Promise<Task> {
     const now = new Date(Date.now() + this.tick++).toISOString();
     const task: Task = {
       id: randomUUID(),
+      ownerId: input.ownerId,
       title: input.title,
       status: "todo",
       priority: input.priority,
@@ -116,9 +125,11 @@ export class InMemoryTaskStore implements TaskStore {
     return task;
   }
 
-  async update(id: string, patch: TaskPatch): Promise<Task> {
+  async update(id: string, ownerId: string, patch: TaskPatch): Promise<Task> {
     const existing = this.items.get(id);
-    if (!existing) throw new NotFoundError("Task", id);
+    if (!existing || existing.ownerId !== ownerId) {
+      throw new NotFoundError("Task", id);
+    }
     if (
       patch.expectedVersion !== undefined &&
       existing.version !== patch.expectedVersion
@@ -136,7 +147,11 @@ export class InMemoryTaskStore implements TaskStore {
     return updated;
   }
 
-  async remove(id: string): Promise<void> {
-    if (!this.items.delete(id)) throw new NotFoundError("Task", id);
+  async remove(id: string, ownerId: string): Promise<void> {
+    const existing = this.items.get(id);
+    if (!existing || existing.ownerId !== ownerId) {
+      throw new NotFoundError("Task", id);
+    }
+    this.items.delete(id);
   }
 }

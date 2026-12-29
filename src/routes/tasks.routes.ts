@@ -1,5 +1,6 @@
 import { Router } from "express";
 import { z } from "zod";
+import type { JwtClaims } from "../auth/token.js";
 import { validate } from "../middleware/validate.js";
 import type { TaskStore } from "../store/taskStore.js";
 
@@ -52,32 +53,37 @@ export function createTasksRouter(store: TaskStore) {
   const router = Router();
 
   router.get("/", validate(ListTasksSchema), async (_req, res) => {
+    const user = res.locals.user as JwtClaims;
     const { query } = res.locals.input;
-    const result = await store.list(query);
+    const result = await store.list({ ...query, ownerId: user.sub });
     res.json(result);
   });
 
   router.post("/", validate(CreateTaskSchema), async (_req, res) => {
+    const user = res.locals.user as JwtClaims;
     const { body } = res.locals.input;
-    const task = await store.create(body);
+    const task = await store.create({ ...body, ownerId: user.sub });
     res.status(201).json({ task });
   });
 
   router.get("/:id", validate(IdParamSchema), async (_req, res) => {
+    const user = res.locals.user as JwtClaims;
     const { params } = res.locals.input;
-    const task = await store.getById(params.id);
+    const task = await store.getById(params.id, user.sub);
     res.json({ task });
   });
 
   router.patch("/:id", validate(UpdateTaskSchema), async (_req, res) => {
+    const user = res.locals.user as JwtClaims;
     const { params, body } = res.locals.input;
-    const task = await store.update(params.id, body);
+    const task = await store.update(params.id, user.sub, body);
     res.json({ task });
   });
 
   router.delete("/:id", validate(IdParamSchema), async (_req, res) => {
+    const user = res.locals.user as JwtClaims;
     const { params } = res.locals.input;
-    await store.remove(params.id);
+    await store.remove(params.id, user.sub);
     res.status(204).end();
   });
 

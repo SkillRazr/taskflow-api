@@ -1,31 +1,19 @@
 import assert from "node:assert/strict";
-import type { AddressInfo } from "node:net";
 import { afterEach, describe, it } from "node:test";
 import type { QueryResult } from "pg";
-import { createApp } from "../src/app.js";
 import {
   withTransaction,
   type ConnectablePool,
   type TxClient,
 } from "../src/db/transaction.js";
+import { registerUser, startServer } from "./helpers.js";
 
-let activeServer: ReturnType<ReturnType<typeof createApp>["listen"]> | undefined;
-
-async function startTestServer() {
-  const app = createApp();
-  activeServer = app.listen(0);
-  await new Promise<void>((resolve) => activeServer!.once("listening", resolve));
-  const { port } = activeServer.address() as AddressInfo;
-  return `http://127.0.0.1:${port}`;
-}
-
+let stop: (() => Promise<void>) | undefined;
 afterEach(async () => {
-  if (!activeServer) return;
-  const server = activeServer;
-  activeServer = undefined;
-  await new Promise<void>((resolve, reject) =>
-    server.close((err) => (err ? reject(err) : resolve()))
-  );
+  if (stop) {
+    await stop();
+    stop = undefined;
+  }
 });
 
 describe("Episode 5: transactions and optimistic locking", () => {
@@ -56,27 +44,39 @@ describe("Episode 5: transactions and optimistic locking", () => {
   });
 
   it("rejects stale expectedVersion updates with 409 Conflict", async () => {
-    const base = await startTestServer();
+    const srv = await startServer();
+    stop = srv.close;
+    const { token } = await registerUser(srv.baseUrl, "lock@example.com");
+
     const created = (await (
-      await fetch(`${base}/api/tasks`, {
+      await fetch(`${srv.baseUrl}/api/tasks`, {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: {
+          "content-type": "application/json",
+          authorization: `Bearer ${token}`,
+        },
         body: JSON.stringify({ title: "Locking test" }),
       })
     ).json()) as { task: { id: string; version: number } };
     assert.equal(created.task.version, 1);
 
-    const v2 = await fetch(`${base}/api/tasks/${created.task.id}`, {
+    const v2 = await fetch(`${srv.baseUrl}/api/tasks/${created.task.id}`, {
       method: "PATCH",
-      headers: { "content-type": "application/json" },
+      headers: {
+        "content-type": "application/json",
+        authorization: `Bearer ${token}`,
+      },
       body: JSON.stringify({ status: "in_progress", expectedVersion: 1 }),
     });
     assert.equal(v2.status, 200);
     assert.equal(((await v2.json()) as { task: { version: number } }).task.version, 2);
 
-    const stale = await fetch(`${base}/api/tasks/${created.task.id}`, {
+    const stale = await fetch(`${srv.baseUrl}/api/tasks/${created.task.id}`, {
       method: "PATCH",
-      headers: { "content-type": "application/json" },
+      headers: {
+        "content-type": "application/json",
+        authorization: `Bearer ${token}`,
+      },
       body: JSON.stringify({ status: "done", expectedVersion: 1 }),
     });
     assert.equal(stale.status, 409);
