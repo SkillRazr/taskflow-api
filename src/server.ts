@@ -1,15 +1,28 @@
-import { env } from "./config/env.js";
 import { createApp } from "./app.js";
+import { loadEnv } from "./config/env.js";
+import { createPool } from "./db/pool.js";
+import { PgTaskStore } from "./store/pgTaskStore.js";
 
-const app = createApp();
+const env = loadEnv();
+const pool = createPool(env.DATABASE_URL);
+const store = new PgTaskStore(pool);
+
+const app = createApp({
+  store,
+  checkReady: async () => {
+    await pool.query("SELECT 1");
+  },
+});
+
 const server = app.listen(env.PORT, () => {
   console.log(`${env.APP_NAME} listening on http://localhost:${env.PORT}`);
 });
 
 function shutdown(signal: string) {
   console.log(`Received ${signal}, closing HTTP server...`);
-  server.close(() => {
-    console.log("Server closed cleanly.");
+  server.close(async () => {
+    await pool.end();
+    console.log("Server and Postgres pool closed cleanly.");
     process.exit(0);
   });
 }
