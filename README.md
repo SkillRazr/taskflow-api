@@ -1,41 +1,53 @@
 # TaskFlow API
 
-The companion repository you build in **[The Backend-Ready Fresher](https://skillrazr.com/backend-ready-fresher)**, SkillRazr's free weekly backend engineering series.
+Companion production-style TypeScript + Node.js + PostgreSQL repository for **[The Backend-Ready Fresher](https://skillrazr.com/backend-ready-fresher)** series on SkillRazr.
 
-It starts as a typed Express + Zod service in memory and grows every Wednesday at 7 AM IST into a PostgreSQL-backed, authenticated, rate-limited, cached, tested and containerized REST API you can deploy and defend in fresher interviews.
+Every episode adds one clean, tested backend capability on its own branch, starting from typed `http` server + graceful shutdown in Episode 1 up to full observability, Docker packaging, load testing, and LLD/interview prep.
 
-**Each episode has one clean commit and branch of the same name.** Build it yourself as you read each episode, and use these branches to check your work or catch up if you get stuck.
+## Release Cadence
 
-| Episode | Branch | What the service can do after it |
-| --- | --- | --- |
-| [1. HTTP, TypeScript and your first structured REST API](https://skillrazr.com/backend-ready-fresher/1) | `episode-01` | Validated env config, Zod request validation, centralized `AppError` handler, CRUD routes for tasks, and graceful shutdown |
-| [2. PostgreSQL schemas, parameterized SQL and your repository layer](https://skillrazr.com/backend-ready-fresher/2) | `episode-02` | Docker Postgres 16 setup, constrained SQL schema (`sql/001_init.sql`), `pg.Pool`, `PgTaskStore`, and SQLSTATE `23505`/`23503` handling |
+Episodes unlock **every Wednesday at 7:00 AM IST**, starting **Wednesday, December 30, 2026**.
 
-To see what an episode added, compare branches—for example [episode-01...episode-02](https://github.com/SkillRazr/taskflow-api/compare/episode-01...episode-02).
+## Episodes & Branches
 
-To start from a given episode:
+| Episode | Topic | Branch | Guide |
+| --- | --- | --- | --- |
+| 1 | HTTP internals, routing & graceful shutdown | [`episode-01`](https://github.com/SkillRazr/taskflow-api/tree/episode-01) | [Episode 1](https://skillrazr.com/backend-ready-fresher/1) |
+| 2 | REST design, Zod-free boundary validation & error contracts | [`episode-02`](https://github.com/SkillRazr/taskflow-api/tree/episode-02) | [Episode 2](https://skillrazr.com/backend-ready-fresher/2) |
+| 3 | Cursor pagination & HMAC-verified webhooks | [`episode-03`](https://github.com/SkillRazr/taskflow-api/tree/episode-03) | [Episode 3](https://skillrazr.com/backend-ready-fresher/3) |
+| 4 | PostgreSQL indexing & fixing N+1 queries | [`episode-04`](https://github.com/SkillRazr/taskflow-api/tree/episode-04) | [Episode 4](https://skillrazr.com/backend-ready-fresher/4) |
+| 5 | ACID transactions, locks & optimistic concurrency (`409`) | [`episode-05`](https://github.com/SkillRazr/taskflow-api/tree/episode-05) | [Episode 5](https://skillrazr.com/backend-ready-fresher/5) |
+| 6 | Zero-downtime forward-only schema migrations | [`episode-06`](https://github.com/SkillRazr/taskflow-api/tree/episode-06) | [Episode 6](https://skillrazr.com/backend-ready-fresher/6) |
+| 7 | Password hashing (`scrypt`), HS256 JWTs, RBAC & IDOR protection | [`episode-07`](https://github.com/SkillRazr/taskflow-api/tree/episode-07) | [Episode 7](https://skillrazr.com/backend-ready-fresher/7) |
+| 8 | Rate limiting, security headers & SSRF-safe outbound HTTP | [`episode-08`](https://github.com/SkillRazr/taskflow-api/tree/episode-08) | [Episode 8](https://skillrazr.com/backend-ready-fresher/8) |
+| 9 | Cache patterns, idempotency keys & retries + DLQ job queue | [`episode-09`](https://github.com/SkillRazr/taskflow-api/tree/episode-09) | [Episode 9](https://skillrazr.com/backend-ready-fresher/9) |
+| 10 | Structured redacted JSON logs & `X-Request-Id` tracing | [`episode-10`](https://github.com/SkillRazr/taskflow-api/tree/episode-10) | [Episode 10](https://skillrazr.com/backend-ready-fresher/10) |
+| 11 | Multi-stage Docker, non-root runtime, CI & `/ready` probes | [`episode-11`](https://github.com/SkillRazr/taskflow-api/tree/episode-11) | [Episode 11](https://skillrazr.com/backend-ready-fresher/11) |
+| 12 | Metrics, load testing, `ARCHITECTURE.md` & `RUNBOOK.md` | [`episode-12`](https://github.com/SkillRazr/taskflow-api/tree/episode-12) | [Episode 12](https://skillrazr.com/backend-ready-fresher/12) |
+| 13 (Bonus) | Low-level design (`SlidingWindowLimiter`) & interview portfolio | [`bonus`](https://github.com/SkillRazr/taskflow-api/tree/bonus) | [Episode 13](https://skillrazr.com/backend-ready-fresher/13) |
 
-```bash
-git clone https://github.com/SkillRazr/taskflow-api.git
-cd taskflow-api
-git checkout episode-02   # or episode-01
-```
+Compare any two episodes on GitHub, e.g. [Episode 11 vs Episode 12](https://github.com/SkillRazr/taskflow-api/compare/episode-11...episode-12).
 
-## Run it (Episode 2)
-
-Requires Node.js 20 or later and Docker.
+## Run Locally
 
 ```bash
 npm install
-cp .env.example .env
-npm run db          # starts PostgreSQL 16 in Docker
-npm run migrate     # runs sql/001_init.sql
-npm run dev
+npm test                  # runs full unit + integration suite (in-memory store)
+npm run typecheck         # strict TypeScript check
+npm run build             # compiles src/ to dist/
+npm run dev               # starts API on http://localhost:3000
 ```
 
-Run typechecking and tests:
+### With PostgreSQL (Optional)
 
 ```bash
-npm run typecheck
-npm test
+npm run db                # starts Postgres container via docker compose
+npm run migrate           # applies forward-only SQL migrations
+DATABASE_URL=postgres://taskflow:taskflow@localhost:5432/taskflow npm run dev
+```
+
+### Load Test
+
+```bash
+LOAD_REQUESTS=100 LOAD_CONCURRENCY=10 npm run loadtest
 ```
