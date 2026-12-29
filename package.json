@@ -10,6 +10,7 @@
     "start": "node dist/server.js",
     "db": "docker compose up -d",
     "migrate": "tsx src/db/migrateCli.ts",
+    "loadtest": "tsx scripts/loadtest.ts",
     "test": "node --import tsx --test test/*.test.ts"
   },
   "dependencies": {

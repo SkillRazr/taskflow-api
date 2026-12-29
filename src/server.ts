@@ -18,6 +18,11 @@ const app = createApp({
   checkReady: async () => {
     await pool.query("SELECT 1");
   },
+  poolStats: () => ({
+    totalCount: pool.totalCount,
+    idleCount: pool.idleCount,
+    waitingCount: pool.waitingCount,
+  }),
 });
 
 const server = app.listen(env.PORT, () => {

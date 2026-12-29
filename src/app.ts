@@ -1,5 +1,6 @@
 import express from "express";
 import { MemoryCacheStore, type CacheStore } from "./cache/cacheStore.js";
+import { metricsSnapshot, type PoolStats } from "./metrics/collector.js";
 import { requireAuth, requireRole } from "./middleware/auth.js";
 import { errorHandler } from "./middleware/errorHandler.js";
 import {
@@ -19,6 +20,7 @@ export interface AppOptions {
   userStore?: UserStore;
   cache?: CacheStore;
   checkReady?: () => Promise<void>;
+  poolStats?: () => PoolStats;
   webhookSecret?: string;
   jwtSecret?: string;
   corsOrigins?: string[];
@@ -50,6 +52,10 @@ export function createApp(options: AppOptions = {}) {
     } catch {
       res.status(503).json({ status: "not_ready" });
     }
+  });
+
+  app.get("/metrics", (_req, res) => {
+    res.json(metricsSnapshot(options.poolStats));
   });
 
   app.use(
